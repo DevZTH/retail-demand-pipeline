@@ -1,0 +1,184 @@
+name: retail-demand-pipeline
+
+# Образы — стадии одного Dockerfile от общей базы. Собирать через `make build`.
+
+x-defaults: &defaults
+  init: true
+  restart: unless-stopped
+
+x-pg-env: &pg-env
+  # Стандартные переменные libpq: psycopg читает их сам
+  PGHOST: db
+  PGPORT: 5432
+  PGDATABASE: ${POSTGRES_DB:-retail}
+  PGUSER: ${POSTGRES_USER:-retail}
+  PGPASSWORD: ${POSTGRES_PASSWORD:?выполните make env}
+  KAFKA_BOOTSTRAP: kafka:9092
+  SPARK_MASTER: spark://spark-master:7077
+
+x-spark: &spark
+  <<: *defaults
+  image: retail-demand-pipeline/spark:local
+  pull_policy: never
+
+x-airflow: &airflow
+  <<: *defaults
+  image: retail-demand-pipeline/airflow:local
+  pull_policy: never
+  environment: &airflow-env
+    <<: *pg-env
+    AIRFLOW_HOME: /var/lib/airflow
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__PARALLELISM: 4
+    AIRFLOW__CORE__DAGS_FOLDER: /srv/dags
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:?выполните make env}
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-api:8080/execution/
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: admin:admin
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /tmp/airflow-passwords.json
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD:?выполните make env}@db:5432/airflow
+    AIRFLOW__API__SECRET_KEY: ${AIRFLOW_SECRET_KEY:?выполните make env}
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:?выполните make env}
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+  volumes:
+    # DAG и код проекта подхватываются без пересборки
+    - ./dags:/srv/dags:ro
+    - ./app:/srv/app:ro
+    - airflow-logs:/var/lib/airflow/logs
+  depends_on: &airflow-depends
+    airflow-init:
+      condition: service_completed_successfully
+
+services:
+  db:
+    <<: *defaults
+    build: { context: ., target: db }
+    image: retail-demand-pipeline/db:local
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-retail}
+      POSTGRES_USER: ${POSTGRES_USER:-retail}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?выполните make env}
+      AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD:?выполните make env}
+    # SIGINT: быстрая остановка без ожидания клиентов
+    stop_signal: SIGINT
+    shm_size: 128mb
+    ports: ["127.0.0.1:${DB_PORT:-5432}:5432"]
+    volumes: ["pgdata:/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  kafka:
+    <<: *defaults
+    build: { context: ., target: kafka }
+    image: retail-demand-pipeline/kafka:local
+    environment:
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+      LOG_DIR: /tmp/kafka-logs
+    stop_grace_period: 30s
+    ports: ["127.0.0.1:${KAFKA_PORT:-29092}:29092"]
+    volumes: ["kafka-data:/var/lib/kafka"]
+    healthcheck:
+      test: ["CMD-SHELL", "KAFKA_HEAP_OPTS=-Xmx128m kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 60s
+      start_interval: 5s
+
+  spark-master:
+    <<: *spark
+    build: { context: ., target: spark }
+    command: ["spark-class", "org.apache.spark.deploy.master.Master", "--host", "spark-master"]
+    environment:
+      SPARK_DAEMON_MEMORY: 512m
+    ports: ["127.0.0.1:${SPARK_UI_PORT:-8081}:8080"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://spark-master:8080/json/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  spark-worker:
+    <<: *spark
+    command: ["spark-class", "org.apache.spark.deploy.worker.Worker", "--cores", "2", "--memory", "2g", "--work-dir", "/tmp/spark-work", "spark://spark-master:7077"]
+    environment:
+      SPARK_DAEMON_MEMORY: 512m
+    depends_on:
+      spark-master: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://$$(hostname):8081/json/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  # Разовая задача: создаёт или обновляет схему метаданных и завершается
+  airflow-init:
+    <<: *airflow
+    command: ["airflow", "db", "migrate"]
+    restart: "no"
+    depends_on:
+      db: { condition: service_healthy }
+
+  airflow-api:
+    <<: *airflow
+    build: { context: ., target: airflow }
+    command: ["docker/airflow-api.sh"]
+    environment:
+      <<: *airflow-env
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?выполните make env}
+    ports: ["127.0.0.1:${AIRFLOW_PORT:-8080}:8080"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+
+  airflow-scheduler:
+    <<: *airflow
+    command: ["airflow", "scheduler"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8974/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+    depends_on:
+      <<: *airflow-depends
+      airflow-api: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+      spark-worker: { condition: service_healthy }
+
+  airflow-dag-processor:
+    <<: *airflow
+    command: ["airflow", "dag-processor"]
+    healthcheck:
+      test: ["CMD-SHELL", "airflow jobs check --job-type DagProcessorJob --hostname \"$$(hostname)\""]
+      interval: 60s
+      timeout: 30s
+      retries: 3
+      start_period: 60s
+      start_interval: 10s
+
+  api:
+    <<: *defaults
+    build: { context: ., target: api }
+    image: retail-demand-pipeline/api:local
+    environment: *pg-env
+    ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  pgdata:
+  kafka-data:
+  airflow-logs:
