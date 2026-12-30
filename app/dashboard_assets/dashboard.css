@@ -63,6 +63,33 @@ h1, h2, h3, p { margin: 0; }
 .sidebar-links a { display: flex; align-items: center; justify-content: space-between; }
 
 main { margin-left: 220px; max-width: 1740px; padding: 38px clamp(22px, 3.4vw, 60px) 56px; }
+.service-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-bottom: 8px;
+    margin-bottom: 22px;
+    border-bottom: 1px solid var(--line);
+}
+.service-tabs button {
+    border: 0;
+    background: transparent;
+    padding: 7px 12px;
+    border-radius: 8px;
+    color: var(--muted);
+    font-weight: 650;
+}
+.service-tabs button:hover, .service-tabs button[aria-selected="true"] {
+    color: var(--blue);
+    background: #e7eeff;
+}
+[role="tabpanel"] iframe {
+    display: block;
+    width: 100%;
+    height: max(480px, calc(100dvh - 130px));
+    border: 1px solid var(--line);
+    background: white;
+}
 .page-heading, .section-heading {
     display: flex;
     align-items: center;

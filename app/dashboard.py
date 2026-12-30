@@ -120,6 +120,11 @@ def airflow_ui():
     return RedirectResponse(os.environ.get("AIRFLOW_UI_URL", "http://localhost:8080"))
 
 
+@router.get("/dashboard/spark", include_in_schema=False)
+def spark_ui():
+    return RedirectResponse(os.environ.get("SPARK_UI_URL", "http://localhost:8081"))
+
+
 @router.get("/ops/overview")
 def overview(business_date: date | None = None):
     try:

@@ -235,6 +235,44 @@ byId("business-date").addEventListener("change", (event) => {
     chosenDate = event.target.value;
     refreshOverview();
 });
+const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+
+function selectTab(selected) {
+    for (const tab of tabs) {
+        const active = tab === selected;
+        tab.setAttribute("aria-selected", String(active));
+        tab.tabIndex = active ? 0 : -1;
+        const panel = byId(tab.getAttribute("aria-controls"));
+        panel.hidden = !active;
+        const frame = panel.querySelector("iframe[data-src]");
+        if (active && frame) {
+            frame.src = frame.dataset.src;
+            delete frame.dataset.src;
+        }
+    }
+}
+
+tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => selectTab(tab));
+    tab.addEventListener("keydown", (event) => {
+        const positions = {
+            ArrowLeft: (index + tabs.length - 1) % tabs.length,
+            ArrowRight: (index + 1) % tabs.length,
+            Home: 0,
+            End: tabs.length - 1,
+        };
+        if (!Object.hasOwn(positions, event.key)) return;
+        event.preventDefault();
+        const next = tabs[positions[event.key]];
+        selectTab(next);
+        next.focus();
+    });
+});
+
+for (const link of document.querySelectorAll('.sidebar a[href^="#"]')) {
+    link.addEventListener("click", () => selectTab(tabs[0]));
+}
+
 function updateNav() {
     for (const link of document.querySelectorAll(".sidebar nav a")) {
         if (link.hash === (window.location.hash || "#overview")) link.setAttribute("aria-current", "location");

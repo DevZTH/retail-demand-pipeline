@@ -19,12 +19,17 @@
             <a href="#stores">Магазины</a>
         </nav>
         <div class="sidebar-links">
-            <a href="/dashboard/airflow" target="_blank" rel="noopener">Открыть Airflow <span aria-hidden="true">↗</span></a>
             <a href="/docs">Документация API <span aria-hidden="true">↗</span></a>
         </div>
     </aside>
 
     <main id="overview">
+        <div class="service-tabs" role="tablist" aria-label="Интерфейсы системы">
+            <button role="tab" id="tab-dashboard" aria-controls="dashboard-panel" aria-selected="true">Дашборд</button>
+            <button role="tab" id="tab-airflow" aria-controls="airflow-panel" aria-selected="false" tabindex="-1">Airflow</button>
+            <button role="tab" id="tab-spark" aria-controls="spark-panel" aria-selected="false" tabindex="-1">Spark UI</button>
+        </div>
+        <div id="dashboard-panel" role="tabpanel" aria-labelledby="tab-dashboard">
         <header class="page-heading">
             <div>
                 <h1>Управление ETL</h1>
@@ -130,6 +135,13 @@
                 </table>
             </div>
         </section>
+        </div>
+        <div id="airflow-panel" role="tabpanel" aria-labelledby="tab-airflow" hidden>
+            <iframe title="Airflow" data-src="/dashboard/airflow"></iframe>
+        </div>
+        <div id="spark-panel" role="tabpanel" aria-labelledby="tab-spark" hidden>
+            <iframe title="Spark UI" data-src="/dashboard/spark"></iframe>
+        </div>
     </main>
 </body>
 </html>
