@@ -1,94 +1,52 @@
 # Retail Demand Pipeline
 
-A reproducible retail data pipeline that turns synthetic sales and inventory
-snapshots into explainable replenishment recommendations, with duplicate
-detection, late-data handling and safe reruns.
+English | [Русский](rudocs/README.md) · [Architecture](Architech.md) · [Docker guide](docker.md) · [Project specification](retail-demand-pipeline.md)
 
-Каждое утро закупщику нужен список товаров для пополнения запасов. Для каждой
-позиции он понимает, сколько заказать, откуда взялась цифра и можно ли доверять
-данным магазина. Проект показывает весь путь от кассовой операции до
-рекомендации и позволяет проверить повторную загрузку продаж и сбой расчёта.
+A reproducible retail data pipeline that turns synthetic sales and inventory snapshots into explainable replenishment recommendations.
 
-## Обработка
+## Pipeline
 
-```text
-Генератор продаж и остатков
-            ↓
-Исходные выгрузки с историей поступления
-            ↓
-Kafka (поток чеков) → PostgreSQL (landing)
-            ↓
-Проверка полноты → журнал отклонённых записей
-            ↓
-Уникальные продажи и актуальные остатки
-            ↓
-Продажи по дням → прогноз → расчёт заказа
-            ↓
-Проверка результата → публикация версии → API и CSV
-```
+The generator produces sales, inventory, assortment rules and day closures. Sales travel through Kafka into PostgreSQL. Validation, forecasting and replenishment run in SQL, and FastAPI serves the published recommendations and operator dashboard.
 
-Правила корректности: отсутствие продаж отличается от отсутствия данных;
-повторы по `event_id` учитываются один раз, конфликт объёмов останавливает
-публикацию по магазину; продажа относится к дню `sold_at`, а не `received_at`;
-публикация атомарна по магазину, повтор не создаёт вторую активную версию.
+## Getting started
 
-## Запуск
-
-Нужны Docker с Compose, `make` и `openssl`.
+Docker Compose, `make` and `openssl` are required.
 
 ```bash
-make up      # создаст .env, соберёт образы, запустит стек и дождётся готовности
-make check   # проверит PostgreSQL, Kafka и Spark через Airflow
-make demo    # прогонит демо-сценарий из спецификации
-make down    # остановит контейнеры, данные сохранятся
+make up      # create .env, build images and wait for the stack
+make check   # check PostgreSQL, Kafka and Spark through Airflow
+make demo    # run the control scenario
+make down    # stop containers and retain data
 ```
 
-Стек: PostgreSQL, Kafka (KRaft), Spark, Airflow и FastAPI. Все образы
-собираются из одного Dockerfile от общей базы Debian.
-
-| Сервис | Адрес с локальной машины |
+| Service | Local address |
 |---|---|
-| API | http://localhost:8000 |
+| Dashboard and API | http://localhost:8000/dashboard |
 | Airflow | http://localhost:8080 |
 | Spark UI | http://localhost:8081 |
 | PostgreSQL | localhost:5432 |
 | Kafka | localhost:29092 |
 
-## Панель управления
+Airflow's username is `admin`. Its generated password is `AIRFLOW_ADMIN_PASSWORD` in the local `.env` file. The dashboard shows publication coverage and sales completeness, and lets an authenticated Airflow user trigger the demo pipeline or infrastructure check. Run statuses refresh every 15 seconds.
 
-После `make up` откройте [панель управления](http://localhost:8000/dashboard).
-За выбранную дату видны время последней активной публикации, охват магазинов,
-полнота продаж и позиции с рассчитанным заказом. Доступна выгрузка CSV.
+## Demo scenario
 
-Чтобы запустить расчёт на стандартных демонстрационных данных или проверить
-PostgreSQL, Kafka и Spark, войдите в панели под пользователем Airflow `admin`
-с паролем `AIRFLOW_ADMIN_PASSWORD` из локального `.env`. Панель обновляет
-статусы запусков каждые 15 секунд. Если DAG поставлен на паузу в Airflow,
-возобновите его там по ссылке из панели.
+`make demo` resets pipeline tables and recreates the sales topic. It exercises store 17 and SKU COFFEE.
 
-## Демо-сценарий
-
-`make demo` прогоняет контрольный пример из спецификации:
-
-1. Магазин 17, кофе COFFEE: целевой запас 36, доступно 14, потребность 22,
-   заказ с округлением вверх — **24 пачки** (2 коробки по 12).
-2. Повторная загрузка тех же чеков: счётчик дублей растёт, заказ остаётся 24.
-3. Исправленный снимок остатков (20 вместо 8) и сбой перед публикацией:
-   API продолжает видеть предыдущую полную версию (24).
-4. Пересчёт: потребность снижается до 10, рекомендация — **12 пачек** (1 коробка).
-   В истории остаются обе версии расчёта и причина изменения.
+1. Target stock is 36 packs, available stock is 14, and the rounded order is **24 packs**.
+2. Replay the receipts and check that the order remains 24.
+3. Load an inventory revision and interrupt computation before publication. The API continues to show 24.
+4. Recalculate and publish. The new recommendation is **12 packs**.
 
 ## API
 
-- `GET /health` — состояние API и PostgreSQL.
-- `GET /recommendations?date=YYYY-MM-DD` — активные рекомендации на день.
-- `GET /recommendation?store_id=&sku=&date=` — одна рекомендация с объяснением.
-- `GET /versions?store_id=&sku=&date=` — все версии и причина изменения.
-- `GET /runs` — журнал запусков (дубли, конфликты, опубликованные магазины).
-- `GET /export/csv?date=` — CSV активных рекомендаций.
+- `GET /health` checks API connectivity to PostgreSQL.
+- `GET /recommendations?date=YYYY-MM-DD` returns active recommendations.
+- `GET /recommendation?store_id=&sku=&date=` returns one recommendation and its explanation.
+- `GET /versions?store_id=&sku=&date=` returns calculation versions.
+- `GET /runs` returns pipeline runs.
+- `GET /export/csv?date=` exports active recommendations.
 
-## Замеры
+## Measurements
 
-Таблица фактических замеров (объём данных, оборудование, время каждого этапа,
-пиковая память) заполняется после прогонов на увеличенном наборе.
-Сравнение агрегации в SQL и PySpark — расширение после замеров.
+The performance table and SQL versus PySpark comparison remain to be produced on larger data sets. See the [architecture](Architech.md) for implementation details and current limitations.

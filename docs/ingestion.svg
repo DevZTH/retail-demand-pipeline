@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 356" role="img" aria-labelledby="title">
+  <title id="title">generator.py → /srv/exports → Kafka / pipeline.py load → PostgreSQL</title>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#456082"/></marker>
+    <style>
+      text {font: 16px monospace; fill:#16334e; text-anchor:middle}
+      .header {font:bold 18px sans-serif}
+      .edge {fill:none;stroke:#456082;stroke-width:2;marker-end:url(#tip)}
+    </style>
+  </defs>
+  <rect width="900" height="356" rx="16" fill="#f5f8fc"/>
+  <rect x="20" y="20" width="206" height="316" rx="12" fill="#e2ebfc"/>
+  <rect x="641" y="20" width="239" height="316" rx="12" fill="#d9f1e9"/>
+  <text class="header" x="123" y="49">generator.py</text>
+  <text x="123" y="74">/srv/exports</text>
+  <text class="header" x="760" y="49">PostgreSQL</text>
+  <text x="760" y="74">retail</text>
+  <g fill="#fff" stroke="#acbfd5">
+    <rect x="266" y="93" width="140" height="42" rx="7"/>
+    <rect x="446" y="93" width="154" height="42" rx="7"/>
+    <rect x="266" y="22" width="334" height="44" rx="7" fill="#ffedc8"/>
+    <rect x="309" y="170" width="248" height="150" rx="9"/>
+  </g>
+  <g class="edge">
+    <path d="M194 114H264"/><path d="M336 93V68"/><path d="M523 66V91"/><path d="M600 114H648"/>
+    <path d="M203 194H307"/><path d="M203 245H307"/><path d="M203 296H307"/>
+    <path d="M557 194H648"/><path d="M557 245H648"/><path d="M557 296H648"/>
+  </g>
+  <text x="433" y="50">Kafka · sales_events</text>
+  <text x="123" y="120">sales.csv</text><text x="336" y="120">producer.py</text>
+  <text x="523" y="120">consumer.py</text><text x="760" y="120">sales_landing</text>
+  <text x="123" y="200">rules.csv</text><text x="760" y="200">product_rules</text>
+  <text x="123" y="251">closures.csv</text><text x="760" y="251">day_closures</text>
+  <text x="123" y="302">inventory.csv</text><text x="760" y="302">inventory_snapshots</text>
+  <text x="433" y="251">pipeline.py load</text>
+</svg>

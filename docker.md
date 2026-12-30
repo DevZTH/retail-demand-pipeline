@@ -1,33 +1,31 @@
-# Docker: запуск и устройство
+# Docker deployment
 
-Стек поднимается одной командой: PostgreSQL, Kafka, Spark, Airflow и API. Все образы собираются из одного [Dockerfile](Dockerfile) от общей базы Debian.
+English | [Русский](rudocs/docker.md) · [Home](README.md) · [Architecture](Architech.md)
+
+Docker Compose runs PostgreSQL, Kafka, Spark, Airflow and the API. Images are built as stages of the shared Debian-based [Dockerfile](Dockerfile).
 
 ```text
-debian-slim (общая база)
- ├─ db                  + PostgreSQL
- └─ python              + Python и библиотеки проекта
-     ├─ api             + код
-     └─ java            + Java
-         ├─ kafka       + Kafka
-         └─ spark       + PySpark
-             └─ airflow + Airflow
+debian-slim
+ ├─ db                  PostgreSQL
+ └─ python              Python and application libraries
+     ├─ api             application
+     └─ java            Java
+         ├─ kafka       Kafka
+         └─ spark       PySpark
+             └─ airflow Airflow
 ```
 
-Один контейнер — одна задача, то есть один основной процесс. Отсюда второе правило: в образе должно быть только то, что нужно этой задаче.
+## Start and operate
 
-## Запуск
-
-Нужны Docker с Compose, `make` и `openssl`. На диске потребуется несколько гигабайт, в простое стек занимает около 1,7 ГБ памяти.
+Docker Compose, `make` and `openssl` are required. The stack needs several gigabytes of disk space.
 
 ```bash
-make up      # создаст .env, соберёт образы, запустит всё и дождётся готовности
-make check   # проверит PostgreSQL, Kafka и Spark через Airflow
-make down    # остановит контейнеры, данные сохранятся
+make up
+make check
+make down
 ```
 
-Первая сборка занимает около 5 минут, запуск готовых образов — около 30 секунд.
-
-| Сервис | Адрес с локальной машины | Адрес из контейнеров |
+| Service | Host address | Container address |
 |---|---|---|
 | Airflow | http://localhost:8080 | `airflow-api:8080` |
 | Spark | http://localhost:8081 | `spark://spark-master:7077` |
@@ -35,94 +33,24 @@ make down    # остановит контейнеры, данные сохра�
 | Kafka | `localhost:29092` | `kafka:9092` |
 | PostgreSQL | `localhost:5432` | `db:5432` |
 
-Логин Airflow — `admin`, пароль лежит в `.env` в строке `AIRFLOW_ADMIN_PASSWORD`. Если порт занят, поменяйте его там же и повторите `make up`.
+Airflow uses the username `admin` and the generated `AIRFLOW_ADMIN_PASSWORD` in `.env`. Host ports can also be changed in `.env`.
 
-## Частые действия
-
-| Задача | Команда |
+| Task | Command |
 |---|---|
-| Состояние контейнеров | `docker compose ps` |
-| Логи сервиса | `docker compose logs -f kafka` |
-| Консоль SQL | `docker compose exec db psql -U retail -d retail` |
-| Применить изменения в `app/` к API | `make up` |
-| Удалить стек **вместе с данными** | `docker compose down -v` |
+| Container status | `docker compose ps` |
+| Follow Kafka logs | `docker compose logs -f kafka` |
+| SQL shell | `docker compose exec db psql -U retail -d retail` |
+| Apply application changes | `make up` |
+| Remove containers and persisted data | `docker compose down -v` |
 
-- **Код для Airflow.** Папки `dags/` и `app/` подключены к контейнерам Airflow напрямую, пересборка не нужна.
-- **Пароли баз.** `POSTGRES_PASSWORD` и `AIRFLOW_DB_PASSWORD` применяются только при первом запуске, когда том пуст. Если позже изменить их лишь в `.env`, сервисы не смогут подключиться: пароль нужно поменять и в самой базе через `ALTER ROLE`.
-- **Собирать через `make`.** Без `buildx` команда `docker compose up --build` может собирать общие слои параллельно по нескольку раз.
+The `app/` and `dags/` directories are mounted into Airflow. Database passwords are initialized on an empty volume. Changing them in `.env` after initialization also requires changing the database roles.
 
-## Какие контейнеры работают
+## Services and images
 
-| Контейнер | Образ | Задача |
-|---|---|---|
-| `db` | `db` | Данные проекта и отдельная база метаданных Airflow |
-| `kafka` | `kafka` | Брокер сообщений, один узел без ZooKeeper (KRaft) |
-| `spark-master` | `spark` | Распределяет задачи Spark |
-| `spark-worker` | `spark` | Выполняет их: 2 ядра, 2 ГБ памяти |
-| `airflow-init` | `airflow` | Создаёт или обновляет схему метаданных и завершается |
-| `airflow-api` | `airflow` | Веб-интерфейс и API Airflow |
-| `airflow-scheduler` | `airflow` | Планирует и выполняет задачи |
-| `airflow-dag-processor` | `airflow` | Читает файлы из `dags/` |
-| `api` | `api` | API проекта |
+`db` hosts separate application and Airflow metadata databases. `kafka` runs a single KRaft broker. `spark-master` and `spark-worker` execute Spark jobs. `airflow-init` migrates metadata and exits, while `airflow-api`, `airflow-scheduler` and `airflow-dag-processor` run Airflow. `api` serves FastAPI and the dashboard.
 
-`airflow-init` в состоянии `Exited (0)` — это норма.
+The image stages share Debian, Python and Java layers. Airflow has its own virtual environment at `/opt/airflow`, while application scripts use `/opt/venv`. PySpark is included in Airflow for `spark-submit`. PostgreSQL JIT is disabled and LLVM removed to reduce image size. PostgreSQL and Kafka initialization are maintained in [docker/db.sh](docker/db.sh) and [docker/kafka.sh](docker/kafka.sh).
 
-## Почему так
+This is a local single-node stack. Kafka and Spark have no authentication or encryption, and host ports bind to localhost. Direct application dependencies and component versions are pinned, while Debian packages can receive newer fixes on rebuild.
 
-### Общая база вместо готовых образов
-
-Официальные образы собраны на разных основах, и каждый приносит свои системные библиотеки, Python или Java. Здесь одинаковый слой хранится на диске один раз:
-
-| Слой | Размер | В каких образах |
-|---|---:|---|
-| Debian slim | 88 МБ | все |
-| PostgreSQL | 153 МБ | `db` |
-| Python и библиотеки | 146 МБ | все, кроме `db` |
-| Java | 211 МБ | `kafka`, `spark`, `airflow` |
-| Kafka | 137 МБ | `kafka` |
-| PySpark | 517 МБ | `spark`, `airflow` |
-| Airflow | 348 МБ | `airflow` |
-
-Вместе это около 1,6 ГБ в распакованном виде. Если бы те же образы не делили слои, вышло бы около 3,3 ГБ. С официальными образами размер не сравнивали. `docker image ls` показывает больше: он считает общие слои в каждом образе и может прибавлять их сжатые копии.
-
-Цена решения: установку и первый запуск PostgreSQL и Kafka проект поддерживает сам, в [docker/db.sh](docker/db.sh) и [docker/kafka.sh](docker/kafka.sh).
-
-### Debian, а не Alpine
-
-В Alpine другая системная библиотека C — musl. Для PostgreSQL и API она подходит, но официальный образ Airflow основан на Debian, а у Spark и Java с musl бывают проблемы. Общая база должна подходить всем сервисам.
-
-### Ступени вместо одной большой базы
-
-Если положить Python и Java сразу в базу, они попадут и в PostgreSQL, которому не нужны. Ступени оставляют слои общими и не добавляют лишних программ. Исключений два:
-
-- **Python в `kafka`.** Самой Kafka он не нужен. Но если собрать Java отдельно от Python, её слой придётся хранить дважды.
-- **PySpark в `airflow`.** Airflow отправляет задачи через `spark-submit`, который входит в PySpark.
-
-### Мало слоёв
-
-Каждая ступень ставит пакеты одной командой `RUN` и в ней же удаляет кэш. Файл, удалённый следующей командой, всё равно остался бы в предыдущем слое. Код копируется последним, поэтому его правка не запускает переустановку пакетов.
-
-### Отдельное окружение для Airflow
-
-Airflow жёстко фиксирует версии сотен библиотек. Он установлен в `/opt/airflow`, а библиотеки проекта — в `/opt/venv`, поэтому их версии не конфликтуют. Код проекта из DAG запускается через `/opt/venv/bin/python` или `spark-submit`, как в [dags/infra_check.py](dags/infra_check.py).
-
-### PostgreSQL без JIT
-
-Для JIT нужна библиотека LLVM, это около 130 МБ. Она удалена, JIT отключён. Он ускоряет в основном тяжёлые аналитические запросы. Если замеры покажут, что он нужен, уберите удаление LLVM из Dockerfile и `jit=off` из `docker/db.sh`.
-
-## Ограничения
-
-Стек рассчитан на локальную работу:
-
-- Kafka и Spark работают без паролей и шифрования, порты открыты только на `localhost`.
-- Kafka, Spark worker и PostgreSQL запущены в одном экземпляре, резервирования нет.
-- Версии Kafka, PySpark, Airflow и прямых зависимостей проекта закреплены. Пакеты Debian (PostgreSQL 17, Python 3.13, Java 21) при новой сборке получают свежие исправления, поэтому сборки в разные дни могут немного отличаться.
-
-## Как добавить сервис
-
-1. Выберите в `Dockerfile` самую раннюю ступень, где есть всё нужное: `base`, `python`, `java` или `spark-packages`.
-2. Добавьте стадию: пакеты одним `RUN` с очисткой, затем `COPY` только нужных файлов и `USER` без прав root.
-3. Опишите сервис в [compose.yaml](compose.yaml): `build.target`, `image`, `healthcheck`.
-4. Допишите его в `SERVICES` в [Makefile](Makefile), чтобы `make build` его собирал.
-
-Если сервису хватает готового образа, новая стадия не нужна: укажите этот `image` и свою `command`.
+To add a service, choose an appropriate Dockerfile stage, add its image and healthcheck in [compose.yaml](compose.yaml), and add a build target to `SERVICES` in the [Makefile](Makefile) when needed.

@@ -1,85 +1,44 @@
-# Retail Demand Pipeline — расчёт заказов для розничной сети
+# Retail Demand Pipeline — project specification
 
-**Статус:** проектная спецификация для публичного репозитория `retail-demand-pipeline`.
+English | [Русский](rudocs/retail-demand-pipeline.md) · [Home](README.md) · [Architecture](Architech.md)
 
-Каждое утро закупщику нужен список товаров для пополнения запасов. Для каждой позиции он должен понимать, сколько заказать, откуда взялась цифра и можно ли доверять данным магазина. Проект показывает весь путь от кассовой операции до рекомендации и позволяет проверить, что произойдёт при повторной загрузке продаж или сбое ночного расчёта.
+This specification describes an explainable daily replenishment recommendation for retail buyers. All inputs are synthetic. The generator takes a random seed and history end date. The default data set has 10 stores, 100 SKUs per store and 56 days of history, plus a deterministic control case.
 
-**Описание для GitHub:** A reproducible retail data pipeline that turns synthetic sales and inventory snapshots into explainable replenishment recommendations, with duplicate detection, late-data handling and safe reruns.
+## Control case
 
-## Главный сценарий демонстрации
+Store 17 orders COFFEE in packs of 12. The three-day forecast is 10, 12 and 9 units, safety stock is 5, on-hand inventory is 8 and inbound stock is 6.
 
-Магазин № 17 заказывает кофе коробками по 12 пачек. К утру на складе осталось 8 пачек, ещё 6 приедут сегодня. Прогноз продаж на ближайшие три дня — 10, 12 и 9 пачек. Страховой запас — 5 пачек.
-
-| Шаг | Расчёт | Результат |
+| Step | Calculation | Result |
 |---|---|---:|
-| Целевой запас | 10 + 12 + 9 + 5 | 36 пачек |
-| Доступно с учётом поставки | 8 + 6 | 14 пачек |
-| Потребность | максимум из 0 и 36 − 14 | 22 пачки |
-| Заказ с округлением вверх | 2 коробки × 12 | **24 пачки** |
+| Target | 10 + 12 + 9 + 5 | 36 |
+| Available | 8 + 6 | 14 |
+| Demand | max(0, 36 − 14) | 22 |
+| Order | ceil(22 / 12) × 12 | 24 |
 
-Теперь источник повторно присылает вчерашние чеки. Заказ должен остаться равным 24 пачкам. Затем поступает исправленный снимок остатков: на складе 20 пачек вместо 8. После пересчёта потребность снижается до 10 пачек, а рекомендация — **до одной коробки**. В истории остаются обе версии расчёта и причина изменения.
+Replaying receipts should keep the order at 24. Revising on-hand inventory to 20 should reduce the order to 12, with both calculations available in the history.
 
-## Данные и границы первой версии
+## Inputs and assumptions
 
-Все данные синтетические. Генератор принимает начальное значение случайной последовательности и дату окончания истории. В демонстрационном наборе — 10 магазинов, 100 товаров на магазин и 56 дней истории. Контрольный пример с кофе задаётся отдельно, чтобы его можно было повторить при любом запуске.
-
-| Источник | Что означает одна запись | Обязательные поля |
+| Source | Record | Required fields |
 |---|---|---|
-| Продажи | Одна позиция чека | `event_id`, `store_id`, `sku`, `sold_at`, `received_at`, `units` |
-| Остатки | Состояние товара на закрытие дня | `store_id`, `sku`, `business_date`, `revision`, `on_hand`, `inbound_today` |
-| Ассортимент | Правила заказа товара в магазине | `store_id`, `sku`, `pack_size`, `safety_stock` |
-| Закрытие дня | Подтверждение полноты выгрузки | `store_id`, `business_date`, `expected_unique_events` |
+| Sales | Receipt line | `event_id`, `store_id`, `sku`, `sold_at`, `received_at`, `units` |
+| Inventory | Closing stock snapshot | `store_id`, `sku`, `business_date`, `revision`, `on_hand`, `inbound_today` |
+| Assortment | Store ordering rules | `store_id`, `sku`, `pack_size`, `safety_stock` |
+| Day closure | Completeness confirmation | `store_id`, `business_date`, `expected_unique_events` |
 
-В первой версии все магазины работают в одном часовом поясе. Поставка `inbound_today` гарантированно поступает до открытия. Горизонт планирования — три дня. Система выдаёт рекомендации, решение о закупке принимает человек.
+Stores share a time zone, inbound stock arrives before opening, and planning covers three days. A person makes the final purchase decision.
 
-## Как устроить обработку
+## Intended correctness rules
 
-```text
-Генератор продаж и остатков
-            ↓
-Исходные выгрузки с историей поступления
-            ↓
-Проверка полноты → журнал отклонённых записей
-            ↓
-Уникальные продажи и актуальные остатки
-            ↓
-Продажи по дням → прогноз → расчёт заказа
-            ↓
-Проверка результата → публикация версии → API и CSV
-```
+1. Distinguish confirmed zero sales from missing data. Mark incomplete exports for review.
+2. Count repeated events once by `event_id`. Record conflicting quantities and block the affected store.
+3. Attribute late receipts to `sold_at` and recalculate dependent forecasts. Select the latest inventory revision available at calculation time.
+4. Publish a complete store version together. A failure before publication should leave the previous version available.
 
-**Первая версия:** Python, SQL, PostgreSQL и FastAPI. Ночной расчёт запускать пакетно: закупщику нужен один согласованный результат к открытию магазинов. Исходные выгрузки хранить отдельно от витрин, чтобы повторить расчёт за любую дату.
+## Forecast and evaluation
 
-**Расширение после замеров:** оформить расписание и пересчёт исторических дат в Airflow. Для эксперимента с непрерывным поступлением чеков добавить Kafka. На увеличенном наборе сравнить агрегацию в SQL и PySpark по времени, памяти и совпадению результатов. Ежедневный расчёт заказа остаётся пакетным в обоих вариантах.
+For each of the next three days, average the four preceding matching weekdays using data available at calculation time. Mark insufficient history for review. Evaluate on the last 14 days with a complete three-day horizon, compare mean absolute error and coverage against the previous-week baseline, and flag stockout days.
 
-### Правила, от которых зависит корректность
+## Completion criteria
 
-1. **Отличать отсутствие продаж от отсутствия данных.** Ноль продаж допустим только после подтверждения закрытия дня и сверки количества уникальных событий. При неполной выгрузке показать статус `incomplete` и дату последнего успешного расчёта.
-2. **Обрабатывать повторы.** Одинаковые события с одним `event_id` учитывать один раз. Если под тем же идентификатором пришло другое количество товара, сохранить конфликт для разбора и остановить публикацию по магазину.
-3. **Учитывать опоздания.** Относить продажу к дню `sold_at`, а не `received_at`. При поступлении опоздавшего чека пересчитать дневной итог и зависящие от него прогнозы. Для остатков выбирать последнюю доступную ревизию на момент расчёта.
-4. **Публиковать целиком по магазину.** Сначала проверить все позиции новой версии, затем переключить активную версию магазина за дату. При сбое читатель продолжает видеть предыдущий полный результат. Повтор с теми же входными данными и правилами не создаёт вторую активную рекомендацию.
-
-## Прогноз и проверка качества
-
-Для каждого из трёх будущих дней взять среднее продаж за четыре предыдущих соответствующих дня недели. Например, прогноз на пятницу строится по четырём прошедшим пятницам. Использовать только данные, доступные на момент расчёта. Если подходящих наблюдений меньше четырёх, отметить позицию `insufficient_history` для ручной проверки.
-
-На последних 14 днях истории последовательно смоделировать утренние расчёты с полным трёхдневным горизонтом. Сравнить прогноз с простым ориентиром — продажами в тот же день предыдущей недели. Показать среднюю абсолютную ошибку в штуках и долю позиций, для которых удалось дать прогноз. Отдельно отметить дни, когда товар закончился: продажи в такие дни могут занижать реальный спрос.
-
-## План реализации и критерии готовности
-
-| Этап | Что показать в репозитории | Как проверить |
-|---|---|---|
-| 1. Данные | Генератор, словарь полей и контрольный набор | Одинаковые параметры дают одинаковые входные данные |
-| 2. Расчёт | Дневная витрина, прогноз и правила упаковки | Контрольный заказ равен 24 пачкам; при избытке товара — 0 |
-| 3. Восстановление | Повторы, исправления, журнал запусков | Повтор чеков не меняет заказ; новая ревизия снижает его до 12 пачек |
-| 4. Публикация | API, CSV и объяснение расчёта по товару | При сбое перед публикацией API и CSV отражают предыдущую полную версию |
-| 5. Замеры | Отчёт о качестве прогноза и производительности | Указаны объём данных, оборудование, время каждого этапа и пиковая память |
-
-## Что показать на собеседовании за три минуты
-
-1. Открыть рекомендацию по кофе и объяснить, почему закупщику предложены две коробки.
-2. Повторить загрузку чеков. Показать счётчик дублей и неизменный заказ.
-3. Загрузить исправленный остаток и прервать расчёт перед публикацией. Убедиться, что закупщик по-прежнему видит целую предыдущую версию.
-4. Повторить расчёт и сравнить две версии: изменился только остаток, поэтому вместо двух коробок нужна одна.
-
-Для публичного README подготовить короткую запись этой демонстрации, схему обработки, инструкцию локального запуска и таблицу фактических замеров. Главный результат — возможность воспроизвести одно решение о закупке и проследить его до исходных данных.
+The repository should demonstrate deterministic data, the control calculation, replay and revision handling, API and CSV publication, and a report covering forecast quality, data volume, hardware, stage timings and peak memory. The [architecture document](Architech.md) describes the current implementation and its known gaps against this specification.
