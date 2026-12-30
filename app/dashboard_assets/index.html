@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Управление ETL · Retail Demand</title>
+    <link rel="stylesheet" href="/dashboard-assets/dashboard.css">
+    <script defer src="/dashboard-assets/dashboard.js"></script>
+</head>
+<body>
+    <aside class="sidebar">
+        <a class="brand" href="#overview">
+            <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span>Retail Demand<small>Панель оператора</small></span>
+        </a>
+        <nav aria-label="Разделы">
+            <a href="#overview" aria-current="location">Обзор</a>
+            <a href="#operations">Управление</a>
+            <a href="#stores">Магазины</a>
+        </nav>
+        <div class="sidebar-links">
+            <a href="/dashboard/airflow" target="_blank" rel="noopener">Открыть Airflow <span aria-hidden="true">↗</span></a>
+            <a href="/docs">Документация API <span aria-hidden="true">↗</span></a>
+        </div>
+    </aside>
+
+    <main id="overview">
+        <header class="page-heading">
+            <div>
+                <h1>Управление ETL</h1>
+                <p>Публикации рекомендаций, качество данных и запуски Airflow</p>
+            </div>
+            <button type="button" class="button secondary" id="refresh">Обновить</button>
+        </header>
+
+        <section aria-labelledby="publication-heading">
+            <div class="section-heading">
+                <div>
+                    <h2 id="publication-heading">Публикация</h2>
+                    <p id="overview-note" role="status">Загружаем состояние витрины…</p>
+                </div>
+                <label class="date-field" for="business-date">Дата расчёта
+                    <input id="business-date" type="date">
+                </label>
+            </div>
+            <div class="metrics">
+                <article class="metric">
+                    <h3>Последняя публикация</h3>
+                    <p class="metric-value" id="published-at">—</p>
+                    <p class="metric-note" id="publication-note">Дата и время</p>
+                </article>
+                <article class="metric">
+                    <h3>Охват магазинов</h3>
+                    <p class="metric-value" id="published-stores">—</p>
+                    <p class="metric-note">Магазины с активной публикацией</p>
+                </article>
+                <article class="metric">
+                    <h3>Готовые рекомендации</h3>
+                    <p class="metric-value" id="ready-positions">—</p>
+                    <p class="metric-note">Позиции с рассчитанным заказом</p>
+                </article>
+                <article class="metric">
+                    <h3>Проблемы с данными</h3>
+                    <p class="metric-value" id="incomplete-stores">—</p>
+                    <p class="metric-note">Неполные или неподтверждённые продажи</p>
+                </article>
+            </div>
+        </section>
+
+        <div class="workspace" id="operations">
+            <section class="panel control" aria-labelledby="control-heading">
+                <h2 id="control-heading">Управление</h2>
+                <form id="login" class="login">
+                    <p>Для запуска задач войдите с учётной записью Airflow.</p>
+                    <label>Имя пользователя
+                        <input name="username" type="text" autocomplete="username" required>
+                    </label>
+                    <label>Пароль
+                        <input name="password" type="password" autocomplete="current-password" required>
+                    </label>
+                    <button type="submit" class="button primary">Войти в Airflow</button>
+                </form>
+                <div id="controls" hidden>
+                    <div class="session">
+                        <span id="session-user"></span>
+                        <button type="button" class="text-button" id="logout">Выйти</button>
+                    </div>
+                    <div class="action">
+                        <h3>Расчёт рекомендаций</h3>
+                        <p>Запуск на стандартном демонстрационном наборе.</p>
+                        <button type="button" class="button primary" data-dag="retail_pipeline">Запустить расчёт</button>
+                    </div>
+                    <div class="action">
+                        <h3>Проверка инфраструктуры</h3>
+                        <p>Проверка PostgreSQL, Kafka и Spark из Airflow.</p>
+                        <button type="button" class="button secondary" data-dag="infra_check">Запустить проверку</button>
+                    </div>
+                </div>
+                <p class="notice" id="action-message" role="status" hidden></p>
+            </section>
+
+            <section class="panel runs" aria-labelledby="runs-heading">
+                <div class="section-heading">
+                    <h2 id="runs-heading">Запуски Airflow</h2>
+                    <span class="hint" id="polling-label" hidden>Обновление каждые 15 сек.</span>
+                </div>
+                <p class="empty" id="runs-message" role="status">Войдите в Airflow, чтобы увидеть историю запусков.</p>
+                <div class="table-wrap" id="runs-table" hidden>
+                    <table aria-label="Последние запуски Airflow">
+                        <thead><tr><th scope="col">Задача</th><th scope="col">Время запуска</th><th scope="col">Статус</th></tr></thead>
+                        <tbody id="runs-body"></tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
+
+        <section class="panel stores" id="stores" aria-labelledby="stores-heading">
+            <div class="section-heading">
+                <div>
+                    <h2 id="stores-heading">Данные по магазинам</h2>
+                    <p id="sales-date">Полнота продаж за день перед расчётом</p>
+                </div>
+                <a class="button secondary" id="export-link" hidden>Выгрузить CSV</a>
+            </div>
+            <p class="empty" id="stores-message" role="status">Загружаем данные…</p>
+            <div class="table-wrap" id="stores-table" hidden>
+                <table aria-label="Полнота продаж и рекомендации по магазинам">
+                    <thead><tr><th scope="col">Магазин</th><th scope="col">Данные продаж</th><th scope="col">Чеки получено / ожидалось</th><th scope="col">Опубликовано</th><th scope="col">Готово к заказу</th></tr></thead>
+                    <tbody id="stores-body"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+</body>
+</html>

@@ -4,8 +4,13 @@ from decimal import Decimal
 from datetime import date as _date, datetime
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+
+from .dashboard import STATIC_DIR, router as dashboard_router
 
 app = FastAPI(title="Retail Demand Pipeline")
+app.include_router(dashboard_router)
+app.mount("/dashboard-assets", StaticFiles(directory=STATIC_DIR), name="dashboard-assets")
 
 
 def _jsonable(value):

@@ -10,11 +10,14 @@ from airflow.providers.standard.operators.bash import BashOperator
 PY = "/opt/venv/bin/python"
 APP = "/srv/app"
 EXPORTS = "/srv/exports"
+RUN_ENV = {"ETL_RUN_ID": "{{ run_id }}"}
 
 with DAG(
     "retail_pipeline",
     schedule=None,
     catchup=False,
+    is_paused_upon_creation=False,
+    max_active_runs=1,
     tags=["retail"],
     params={
         "seed": 42,
@@ -23,13 +26,21 @@ with DAG(
         "skus": 100,
     },
 ) as dag:
+    init = BashOperator(
+        task_id="init_schema", bash_command=f"{PY} {APP}/pipeline.py init"
+    )
     generate = BashOperator(
         task_id="generate",
+        env={
+            "SEED": "{{ params.seed }}",
+            "END_DATE": "{{ params.end_date }}",
+            "STORES": "{{ params.stores }}",
+            "SKUS": "{{ params.skus }}",
+        },
+        append_env=True,
         bash_command=(
-            f"{PY} {APP}/generator.py --seed {{ params.seed }} --end-date {{ "
-            f"params/end_date }} "
-            f"--stores {{ params/stores }} --skus {{ params/skus }} --out "
-            f"{EXPORTS}"
+            f'{PY} {APP}/generator.py --seed "$SEED" --end-date "$END_DATE" '
+            f'--stores "$STORES" --skus "$SKUS" --out {EXPORTS}'
         ),
     )
     produce = BashOperator(
@@ -55,13 +66,25 @@ with DAG(
         ),
     )
     validate = BashOperator(
-        task_id="validate", bash_command=f"{PY} {APP}/pipeline.py validate"
+        task_id="validate",
+        env=RUN_ENV,
+        append_env=True,
+        bash_command=f'{PY} {APP}/pipeline.py validate --run-id "$ETL_RUN_ID"',
     )
     compute = BashOperator(
-        task_id="compute", bash_command=f"{PY} {APP}/pipeline.py compute"
+        task_id="compute",
+        env={**RUN_ENV, "BUSINESS_DATE": "{{ macros.ds_add(params.end_date, 1) }}"},
+        append_env=True,
+        bash_command=(
+            f'{PY} {APP}/pipeline.py compute --run-id "$ETL_RUN_ID" '
+            '--business-date "$BUSINESS_DATE"'
+        ),
     )
     publish = BashOperator(
-        task_id="publish", bash_command=f"{PY} {APP}/pipeline.py publish"
+        task_id="publish",
+        env=RUN_ENV,
+        append_env=True,
+        bash_command=f'{PY} {APP}/pipeline.py publish --run-id "$ETL_RUN_ID"',
     )
 
-    generate >> produce >> consume >> load >> validate >> compute >> publish
+    init >> generate >> produce >> consume >> load >> validate >> compute >> publish

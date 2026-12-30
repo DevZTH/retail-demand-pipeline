@@ -216,10 +216,15 @@ def cmd_load(conn, args) -> None:
 
 
 def cmd_validate(conn, args) -> None:
-    run_id = uuid.uuid4().hex
-    conn.execute(
-        "INSERT INTO runs (run_id, status) VALUES (%s, 'validated')", (run_id,)
-    )
+    run_id = args.run_id or uuid.uuid4().hex
+    registered = conn.execute(
+        "INSERT INTO runs (run_id, status) VALUES (%s, 'validated') "
+        "ON CONFLICT (run_id) DO NOTHING RETURNING run_id",
+        (run_id,),
+    ).fetchone()
+    if not registered:
+        print(f"validate: запуск {run_id} уже прошёл валидацию")
+        return
     conn.execute(
         "UPDATE runs SET duplicates = ("
         " (SELECT count(*) FROM sales_landing) - (SELECT count(DISTINCT "
@@ -321,11 +326,13 @@ def cmd_compute(conn, args) -> None:
     )
     if not business_date:
         sys.exit("compute: нет закрытий, день расчёта не вычислить")
-    conn.execute(
+    run = conn.execute(
         "UPDATE runs SET status = 'computed', business_date = %s "
-        "WHERE run_id = %s",
+        "WHERE run_id = %s AND status IN ('validated', 'computed') RETURNING run_id",
         (business_date, run_id),
-    )
+    ).fetchone()
+    if not run:
+        sys.exit(f"compute: запуск {run_id} недоступен для расчёта")
 
     conn.execute("DELETE FROM compute_daily WHERE run_id = %s", (run_id,))
     conn.execute(
