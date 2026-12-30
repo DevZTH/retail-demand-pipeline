@@ -55,6 +55,7 @@ RUN set -eux; \
 # ---------- API ----------
 FROM python AS api
 COPY app /srv/app
+RUN install -d -o app -g app /srv/exports
 USER app
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 
@@ -110,6 +111,6 @@ RUN set -eux; \
     /opt/airflow/bin/pip install --no-cache-dir "apache-airflow[postgres]==$AIRFLOW_VERSION" \
         --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-$AIRFLOW_VERSION/constraints-3.13.txt"; \
     ln -s /opt/airflow/bin/airflow /usr/local/bin/airflow; \
-    install -d -o app -g app /var/lib/airflow /var/lib/airflow/logs
+    install -d -o app -g app /var/lib/airflow /var/lib/airflow/logs /srv/exports
 COPY . /srv/
 USER app

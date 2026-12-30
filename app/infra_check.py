@@ -1,4 +1,5 @@
 """Проверка связи с PostgreSQL, Kafka и Spark: python infra_check.py <имя>."""
+
 import os
 import sys
 import uuid
@@ -22,7 +23,11 @@ def kafka() -> None:
         sys.exit("Kafka: сообщение не доставлено")
 
     consumer = Consumer(
-        servers | {"group.id": f"infra-check-{marker.decode()}", "auto.offset.reset": "earliest"}
+        servers
+        | {
+            "group.id": f"infra-check-{marker.decode()}",
+            "auto.offset.reset": "earliest",
+        }
     )
     consumer.subscribe(["infra-check"])
     try:
@@ -42,10 +47,14 @@ def spark() -> None:
     env = os.environ
     session = SparkSession.builder.appName("infra-check").getOrCreate()
     try:
-        # Читает исполнитель на spark-worker, затем строки проходят через Python
+        # Читает исполнитель на spark-worker, строки идут через Python.
         rows = (
             session.read.format("jdbc")
-            .option("url", f"jdbc:postgresql://{env['PGHOST']}:{env['PGPORT']}/{env['PGDATABASE']}")
+            .option(
+                "url",
+                f"jdbc:postgresql://{env['PGHOST']}:{env['PGPORT']}"
+                f"/{env['PGDATABASE']}",
+            )
             .option("user", env["PGUSER"])
             .option("password", env["PGPASSWORD"])
             .option("query", "SELECT g AS n FROM generate_series(1, 1000) g")

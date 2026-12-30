@@ -1,4 +1,4 @@
-.PHONY: env build up down check
+.PHONY: env build up down check demo
 SERVICES := db kafka api spark-master airflow-api
 
 env:
@@ -17,3 +17,7 @@ down:
 # Прогоняет DAG, который проверяет PostgreSQL, Kafka и Spark из Airflow
 check:
 	docker compose exec -T airflow-scheduler airflow dags test infra_check
+
+# Демо-сценарий из спецификации: заказ 24 -> повтор 24 -> исправленный остаток -> 12
+demo:
+	@bash demo.sh

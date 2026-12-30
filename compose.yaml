@@ -45,6 +45,7 @@ x-airflow: &airflow
     - ./dags:/srv/dags:ro
     - ./app:/srv/app:ro
     - airflow-logs:/var/lib/airflow/logs
+    - exports:/srv/exports
   depends_on: &airflow-depends
     airflow-init:
       condition: service_completed_successfully
@@ -168,6 +169,7 @@ services:
     build: { context: ., target: api }
     image: retail-demand-pipeline/api:local
     environment: *pg-env
+    volumes: ["./app:/srv/app:ro", "exports:/srv/exports"]
     ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
     depends_on:
       db: { condition: service_healthy }
@@ -182,3 +184,4 @@ volumes:
   pgdata:
   kafka-data:
   airflow-logs:
+  exports:
